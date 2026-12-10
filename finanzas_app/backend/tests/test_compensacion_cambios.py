@@ -139,8 +139,8 @@ class TestCompensacionCambios:
         tarjeta,
     ):
         """
-        D usa la cuota del neto (sin crédito). Una cuota pendiente común infla el
-        «debería» de liquidación pero no debe aumentar D tras recálculo/backfill.
+        D usa la cuota del neto (sin crédito). Una cuota pendiente común no debe aumentar D
+        tras recálculo/backfill; y como el mes está cerrado, tampoco entra al «debería».
         """
         mock_hoy.return_value = date(2026, 3, 15)
         mes_pd = date(2026, 2, 1)
@@ -189,8 +189,8 @@ class TestCompensacionCambios:
         comp = {
             p['usuario_id']: p for p in snap.payload['compensacion']['por_usuario']
         }
-        # Liquidación sí incluye la cuota pendiente en el debería (700000 / 2).
-        assert Decimal(comp[usuario.pk]['gasto_prorrateado']) == Decimal('350000.00')
+        # Mes cerrado: el debería usa solo el gasto real (100000 / 2), sin la cuota pendiente.
+        assert Decimal(comp[usuario.pk]['gasto_prorrateado']) == Decimal('50000.00')
 
         datos = services_recalculo.efectivo_disponible_dashboard(
             usuario, espacio=espacio_familiar

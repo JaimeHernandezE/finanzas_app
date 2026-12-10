@@ -165,6 +165,8 @@ Relación de cada modelo con su responsabilidad y su integración con:
 | `ResumenHistoricoMesSnapshot` | Payload persistido del resumen familiar mensual (prorrateo, compensación y transferencias). | Invalidación puntual ante cambios en `Movimiento` común e `IngresoComun`. | `calcular_resumen_mes`, `resumen_historico_familia`, `backfill_resumen_historico_snapshots`. | `backfill_resumen_historico`, `seed_demo`. |
 | `SueldoEstimadoProrrateoMensual` | Base editable de sueldos para compensación proyectada por mes. | Sin signal propio. | Consumido por vistas de proyección (no por snapshots de recálculo actuales). | `seed_demo` (limpieza al reset demo). |
 
+**Cierre de mes (liquidación y compensación):** mientras el mes está en curso, los gastos comunes incluyen el gasto real (efectivo/débito) más las cuotas de crédito comunes `PENDIENTE` facturadas en el mes, como proyección. Una vez cerrado el mes (`services_recalculo.mes_esta_cerrado`) se liquida solo con el gasto real: las cuotas entran como gasto real del mes en que se paga la tarjeta (el pago crea un egreso en efectivo), así que sumarlas también en el mes facturado las contaría dos veces. Los snapshots `LiquidacionComunMensualSnapshot` y `ResumenHistoricoMesSnapshot` calculados con el mes abierto se recalculan automáticamente la primera vez que se leen tras el cierre.
+
 ## Commands operativos (finanzas)
 
 Ejecutar dentro de `backend/`:

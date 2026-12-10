@@ -171,6 +171,24 @@ def ultimo_mes_cerrado(hoy: date | None = None) -> date:
     return primer_dia_mes(hoy) - relativedelta(months=1)
 
 
+def mes_esta_cerrado(mes: date, hoy: date | None = None) -> bool:
+    """True si el mes calendario ya terminó (es anterior al mes en curso)."""
+    if hoy is None:
+        hoy = timezone.localdate()
+    return primer_dia_mes(mes) < primer_dia_mes(hoy)
+
+
+def _snapshot_calculado_con_mes_abierto(calculado_at, mes: date) -> bool:
+    """
+    True si el snapshot se calculó antes de que terminara su mes: todavía puede incluir
+    proyecciones (cuotas de crédito pendientes) que no corresponden al cierre real.
+    """
+    if calculado_at is None:
+        return True
+    fin_mes = primer_dia_mes(mes) + relativedelta(months=1)
+    return timezone.localtime(calculado_at).date() < fin_mes
+
+
 def meses_desde_hasta(inicio: date, fin: date) -> list[date]:
     """Lista de primeros días de mes desde inicio hasta fin (inclusive)."""
     cur = primer_dia_mes(inicio)
@@ -316,21 +334,27 @@ def recalcular_mes_liquidacion_comun(espacio_id: int, mes_primer_dia: date) -> N
         .values('usuario_id')
         .annotate(total=Sum('monto'), cnt=Count('id'))
     )
-    cuotas_comunes_pendientes_qs = (
-        Cuota.objects.filter(
-            movimiento__espacio_id=espacio_id,
-            movimiento__ambito='COMUN',
-            movimiento__tipo='EGRESO',
-            movimiento__oculto=False,
-            movimiento__metodo_pago__tipo='CREDITO',
-            incluir=True,
-            mes_facturacion__month=mes_primer_dia.month,
-            mes_facturacion__year=mes_primer_dia.year,
-            estado='PENDIENTE',
+    # Mes cerrado: se liquida solo con el gasto real (efectivo/débito). Las cuotas de crédito
+    # entran como gasto real del mes en que se pagan (pagar tarjeta crea el egreso), así que
+    # sumarlas también aquí las contaría dos veces. En el mes en curso se suman como proyección.
+    if mes_esta_cerrado(mes_primer_dia):
+        cuotas_comunes_pendientes_qs = []
+    else:
+        cuotas_comunes_pendientes_qs = (
+            Cuota.objects.filter(
+                movimiento__espacio_id=espacio_id,
+                movimiento__ambito='COMUN',
+                movimiento__tipo='EGRESO',
+                movimiento__oculto=False,
+                movimiento__metodo_pago__tipo='CREDITO',
+                incluir=True,
+                mes_facturacion__month=mes_primer_dia.month,
+                mes_facturacion__year=mes_primer_dia.year,
+                estado='PENDIENTE',
+            )
+            .values('movimiento__usuario_id')
+            .annotate(total=Sum('monto'), cnt=Count('id'))
         )
-        .values('movimiento__usuario_id')
-        .annotate(total=Sum('monto'), cnt=Count('id'))
-    )
 
     gastos_por_usuario: dict[int, dict[str, Decimal | int]] = {}
     for row in gastos_qs:
@@ -542,6 +566,16 @@ def liquidacion_datos_desde_snapshot_o_query(espacio_id: int, mes: int, anio: in
     ).select_related('usuario')
     if not qs.exists():
         return None
+    if mes_esta_cerrado(mes_pd):
+        min_calc = qs.aggregate(m=Min('calculado_at'))['m']
+        if _snapshot_calculado_con_mes_abierto(min_calc, mes_pd):
+            recalcular_mes_liquidacion_comun(espacio_id, mes_pd)
+            qs = LiquidacionComunMensualSnapshot.objects.filter(
+                espacio_id=espacio_id,
+                mes=mes_pd,
+            ).select_related('usuario')
+            if not qs.exists():
+                return None
 
     ingresos = []
     gastos = []
@@ -679,6 +713,9 @@ def _gastos_comunes_por_usuario_mes(espacio_id: int, mes_pd: date) -> dict[int, 
     )
     for row in egr_rows:
         out[row['usuario_id']] = row['t'] or z
+    if mes_esta_cerrado(mes_pd):
+        # Mes cerrado: solo gasto real (ver recalcular_mes_liquidacion_comun).
+        return {uid: v.quantize(Decimal('0.01')) for uid, v in out.items()}
     cuota_rows = (
         Cuota.objects.filter(
             movimiento__espacio_id=espacio_id,
@@ -705,7 +742,8 @@ def _gasto_comun_registrado_usuario_mes(
 ) -> Decimal:
     """
     Total positivo de gastos comunes registrados en el mes (misma base que GET liquidación).
-    Egresos efectivo/débito + cuotas de crédito pendientes facturadas en el mes.
+    Egresos efectivo/débito + cuotas de crédito pendientes facturadas en el mes
+    (estas últimas solo mientras el mes está abierto).
     """
     return _gastos_comunes_por_usuario_mes(espacio_id, mes_pd).get(
         usuario_id, Decimal('0.00')
@@ -1061,7 +1099,18 @@ def _obtener_payload_resumen_mes(
         espacio_id=espacio_id, mes=mes_pd
     ).first()
     if snap is not None:
-        return snap.payload
+        if not (
+            persistir_si_falta
+            and mes_esta_cerrado(mes_pd)
+            and _snapshot_calculado_con_mes_abierto(snap.calculado_at, mes_pd)
+        ):
+            return snap.payload
+        # Primer uso tras el cierre del mes: recalcular con el gasto real.
+        refrescar_resumen_historico_mes(espacio_id, mes_pd, registrar_cambios=False)
+        snap = ResumenHistoricoMesSnapshot.objects.filter(
+            espacio_id=espacio_id, mes=mes_pd
+        ).first()
+        return snap.payload if snap is not None else None
     if not persistir_si_falta:
         return None
     row = calcular_resumen_mes(espacio_id, mes_pd, miembros=None)

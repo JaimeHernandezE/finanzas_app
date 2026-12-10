@@ -230,9 +230,13 @@ export default function LiquidacionScreen() {
       .map(([tarjeta, total]) => ({ tarjeta, total }))
       .sort((a, b) => a.tarjeta.localeCompare(b.tarjeta, 'es'))
   }, [movCreditosData, cuotasMesData])
+  // Mes cerrado: se liquida solo con el gasto real. Las cuotas de tarjeta entran como gasto
+  // real del mes en que se pagan; sumarlas aquí las contaría dos veces.
+  const esMesCerrado =
+    anio < hoy.getFullYear() || (anio === hoy.getFullYear() && mes < hoy.getMonth())
   const cuotasPendientesTotal = useMemo(
-    () => cuotasPendientesPorTarjeta.reduce((sum, row) => sum + row.total, 0),
-    [cuotasPendientesPorTarjeta],
+    () => (esMesCerrado ? 0 : cuotasPendientesPorTarjeta.reduce((sum, row) => sum + row.total, 0)),
+    [cuotasPendientesPorTarjeta, esMesCerrado],
   )
   const totalGastosAjustado = useMemo(
     () => Math.round(gastoReal + cuotasPendientesTotal),
@@ -319,7 +323,9 @@ export default function LiquidacionScreen() {
             <SeccionCard titulo="Gastos comunes del mes">
               <View className="flex-row items-start mb-2">
                 <Text className="text-muted text-[11px] flex-1 pr-2">
-                  Incluye gasto real (sin crédito) + cuotas pendientes del mes facturado.
+                  {esMesCerrado
+                    ? 'Mes cerrado: gasto real (sin crédito). Las cuotas de tarjeta cuentan en el mes en que se pagan.'
+                    : 'Incluye gasto real (sin crédito) + cuotas pendientes del mes facturado.'}
                 </Text>
                 <TouchableOpacity
                   onPress={() => setMostrarDetalleGastos((v) => !v)}
@@ -333,14 +339,18 @@ export default function LiquidacionScreen() {
               {mostrarDetalleGastos && (
                 <View className="mb-2">
                   <Text className="text-muted text-[11px]">Gasto real: {formatMonto(gastoReal)}</Text>
-                  <Text className="text-muted text-[11px] mt-0.5">
-                    Cuotas pendientes: {formatMonto(cuotasPendientesTotal)}
-                  </Text>
-                  {cuotasPendientesPorTarjeta.map((row) => (
-                    <Text key={row.tarjeta} className="text-muted text-[11px] mt-0.5">
-                      - {row.tarjeta}: {formatMonto(row.total)}
-                    </Text>
-                  ))}
+                  {!esMesCerrado && (
+                    <>
+                      <Text className="text-muted text-[11px] mt-0.5">
+                        Cuotas pendientes: {formatMonto(cuotasPendientesTotal)}
+                      </Text>
+                      {cuotasPendientesPorTarjeta.map((row) => (
+                        <Text key={row.tarjeta} className="text-muted text-[11px] mt-0.5">
+                          - {row.tarjeta}: {formatMonto(row.total)}
+                        </Text>
+                      ))}
+                    </>
+                  )}
                 </View>
               )}
               {data.gastos.map((g, i) => (

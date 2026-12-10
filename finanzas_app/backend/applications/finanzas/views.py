@@ -1425,7 +1425,10 @@ def liquidacion(request):
             total=Sum('monto')
         ).order_by('usuario__first_name', 'usuario__last_name', 'usuario__id')
 
-        cuotas_comunes_pendientes_qs = Cuota.objects.filter(
+        # Mes cerrado: solo gasto real; las cuotas se cuentan al pagarse
+        # (ver services_recalculo.recalcular_mes_liquidacion_comun).
+        mes_cerrado = services_recalculo.mes_esta_cerrado(date(anio, mes, 1))
+        cuotas_comunes_pendientes_qs = [] if mes_cerrado else Cuota.objects.filter(
             movimiento__espacio=espacio,
             movimiento__ambito='COMUN',
             movimiento__tipo='EGRESO',

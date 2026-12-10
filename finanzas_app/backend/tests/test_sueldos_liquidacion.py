@@ -1,6 +1,7 @@
 # backend/tests/test_sueldos_liquidacion.py
 
 import pytest
+from datetime import date
 from decimal import Decimal
 from applications.finanzas.models import Cuota, IngresoComun, Movimiento
 
@@ -243,7 +244,9 @@ class TestLiquidacion:
     def test_incluye_cuota_credito_comun_pendiente_en_gastos(
         self, client, auth_header, usuario, espacio_familiar, categoria_egreso, metodo_credito, tarjeta
     ):
-        """Cuotas de crédito comunes pendientes cuentan en liquidación del mes facturado."""
+        """Mes en curso: las cuotas de crédito comunes pendientes cuentan como proyección."""
+        from unittest.mock import patch
+
         Movimiento.objects.create(
             usuario=usuario,
             espacio=espacio_familiar,
@@ -258,7 +261,11 @@ class TestLiquidacion:
             num_cuotas=3,
         )
 
-        res = client.get('/api/finanzas/liquidacion/?mes=3&anio=2026', **auth_header)
+        with patch(
+            'applications.finanzas.services_recalculo.timezone.localdate',
+            return_value=date(2026, 3, 15),
+        ):
+            res = client.get('/api/finanzas/liquidacion/?mes=3&anio=2026', **auth_header)
         assert res.status_code == 200
         gastos = {g['nombre']: Decimal(g['total']) for g in res.json()['gastos_comunes']}
         assert gastos['Jaime'] == Decimal('100000.00')
