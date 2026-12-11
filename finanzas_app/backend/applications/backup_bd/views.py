@@ -46,7 +46,8 @@ def _usuario_y_error_firebase(request):
 
 
 def _es_admin(usuario: Usuario) -> bool:
-    return usuario.rol == 'ADMIN'
+    """Admin de la app (rol) o superusuario Django (p. ej. panel /admin/)."""
+    return usuario.rol == 'ADMIN' or bool(usuario.is_superuser)
 
 
 # Fase 0 multitenant: el dump lleva la BD COMPLETA (todos los tenants). Un ADMIN

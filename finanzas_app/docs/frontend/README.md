@@ -2,6 +2,12 @@
 
 Para **decisiones de arquitectura, checklist completo y tabla de fallos frecuentes** (replicable en otras apps), ver **[GUIA-EAS-EXPO-REPLICABLE.md](./GUIA-EAS-EXPO-REPLICABLE.md)**.
 
+## Desarrollo local (Expo + API Docker)
+
+1. Copia `mobile/.env.example` → `mobile/.env` y pon `EXPO_PUBLIC_API_URL=http://<IP-LAN-de-tu-PC>:8000` (ej. `http://192.168.1.86:8000`). **No uses `localhost`**: en el teléfono eso apunta al propio dispositivo.
+2. Backend en Docker con `DEBUG=True`, `ALLOWED_HOSTS=*` (o la IP LAN) y `CORS_ALLOW_ALL_ORIGINS=true`.
+3. Desde `mobile/`: `npx expo start --host lan` y escanea el QR / abre en emulador.
+
 ## Variables de entorno
 
 Los nombres oficiales están en `mobile/.env.example`. En desarrollo local se usa **`mobile/.env`** (no se sube a Git).

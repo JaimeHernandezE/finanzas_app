@@ -7,6 +7,7 @@ import { apiErrorMessage } from '@/utils/apiErrorMessage'
 import styles from './RespaldoBdPage.module.scss'
 
 const CONFIRMACION_TEXTO = 'RESTAURAR_BD'
+const CONFIRMACION_EMERGENCIA = 'IMPORTAR_MODO_EMERGENCIA'
 
 function parseFilenameFromContentDisposition(cd: string | undefined): string | null {
   if (!cd) return null
@@ -27,6 +28,22 @@ function descargarBlob(blob: Blob, nombre: string) {
   URL.revokeObjectURL(url)
 }
 
+function mensajeErrorImport(e: unknown): string {
+  if (axios.isAxiosError(e)) {
+    const d = e.response?.data as { error?: string; detail?: unknown }
+    if (typeof d?.error === 'string' && d.error) return d.error
+    if (typeof d?.detail === 'string' && d.detail) return d.detail
+    if (Array.isArray(d?.detail)) return d.detail.map((x) => String(x)).join(' ')
+    if (e.response?.status === 403) {
+      return (
+        'No tienes permiso para importar (403). Hace falta rol ADMIN y, en producción, '
+        + 'ALLOW_DB_IMPORT=true durante una ventana controlada.'
+      )
+    }
+  }
+  return apiErrorMessage(e)
+}
+
 export default function RespaldoBdPage() {
   const { user } = useAuth()
   const [exportando, setExportando] = useState(false)
@@ -34,6 +51,8 @@ export default function RespaldoBdPage() {
   const [importando, setImportando] = useState(false)
   const [archivo, setArchivo] = useState<File | null>(null)
   const [confirmTexto, setConfirmTexto] = useState('')
+  const [confirmEmergencia, setConfirmEmergencia] = useState('')
+  const [modoEmergencia, setModoEmergencia] = useState(false)
   const [msgOk, setMsgOk] = useState<string | null>(null)
   const [msgErr, setMsgErr] = useState<string | null>(null)
 
@@ -93,16 +112,29 @@ export default function RespaldoBdPage() {
     setMsgOk(null)
     setMsgErr(null)
     try {
-      const { data } = await backupBdApi.importarDump(archivo, confirmTexto.trim())
+      const emergencia =
+        modoEmergencia && confirmEmergencia.trim() === CONFIRMACION_EMERGENCIA
+          ? confirmEmergencia.trim()
+          : undefined
+      const { data } = await backupBdApi.importarDump(
+        archivo,
+        confirmTexto.trim(),
+        emergencia,
+      )
       setMsgOk(data.mensaje ?? 'Importación completada.')
       setArchivo(null)
       setConfirmTexto('')
+      setConfirmEmergencia('')
+      setModoEmergencia(false)
     } catch (e: unknown) {
-      if (axios.isAxiosError(e)) {
-        const d = e.response?.data as { error?: string; detail?: string }
-        setMsgErr(d?.error ?? d?.detail ?? apiErrorMessage(e))
-      } else {
-        setMsgErr(apiErrorMessage(e))
+      const msg = mensajeErrorImport(e)
+      setMsgErr(msg)
+      if (
+        axios.isAxiosError(e) &&
+        e.response?.status === 503 &&
+        /emergencia|incompleta|usuarios/i.test(msg)
+      ) {
+        setModoEmergencia(true)
       }
     } finally {
       setImportando(false)
@@ -110,9 +142,10 @@ export default function RespaldoBdPage() {
   }
 
   const puedeImportar =
-    archivo &&
+    Boolean(archivo) &&
     confirmTexto.trim() === CONFIRMACION_TEXTO &&
-    !importando
+    !importando &&
+    (!modoEmergencia || confirmEmergencia.trim() === CONFIRMACION_EMERGENCIA)
 
   return (
     <div className={`${styles.page} ${styles.fadeUp}`}>
@@ -167,7 +200,7 @@ export default function RespaldoBdPage() {
         </p>
         <input
           type="file"
-          accept=".gz,application/gzip"
+          accept=".gz,.sql,.sql.gz,application/gzip,application/sql,text/plain"
           className={styles.inputFile}
           disabled={importando}
           onChange={(e) => setArchivo(e.target.files?.[0] ?? null)}
@@ -181,6 +214,23 @@ export default function RespaldoBdPage() {
           onChange={(e) => setConfirmTexto(e.target.value)}
           autoComplete="off"
         />
+        {modoEmergencia ? (
+          <>
+            <p className={styles.advertencia}>
+              La base quedó incompleta (p. ej. tras un intento fallido). Escribe también{' '}
+              <code>{CONFIRMACION_EMERGENCIA}</code> para forzar la restauración.
+            </p>
+            <input
+              type="text"
+              className={styles.inputConfirm}
+              placeholder={`Escribe ${CONFIRMACION_EMERGENCIA}`}
+              value={confirmEmergencia}
+              disabled={importando}
+              onChange={(e) => setConfirmEmergencia(e.target.value)}
+              autoComplete="off"
+            />
+          </>
+        ) : null}
         <div className={styles.acciones}>
           <button
             type="button"

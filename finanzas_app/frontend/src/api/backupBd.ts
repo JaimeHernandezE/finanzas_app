@@ -21,10 +21,17 @@ export const backupBdApi = {
   subirDumpADrive: () =>
     client.post<BackupSubirDriveResult>('/api/backup-bd/subir-drive/', {}, { timeout: 600_000 }),
 
-  importarDump: (archivo: File, confirmacion: string) => {
+  importarDump: (
+    archivo: File,
+    confirmacion: string,
+    confirmacionEmergencia?: string,
+  ) => {
     const fd = new FormData()
     fd.append('archivo', archivo)
     fd.append('confirmacion', confirmacion)
+    if (confirmacionEmergencia) {
+      fd.append('confirmacion_emergencia', confirmacionEmergencia)
+    }
     return client.post<BackupImportarResult>('/api/backup-bd/importar/', fd, {
       timeout: 600_000,
     })

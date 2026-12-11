@@ -22,33 +22,54 @@ class Command(BaseCommand):
             )
             return
 
-        if Usuario.objects.filter(email=email).exists():
-            self.stdout.write(f"Usuario {email} ya existe - sin cambios.")
-            return
-
         familia, creada = Familia.objects.get_or_create(nombre=familia_nombre)
         if creada:
             self.stdout.write(f'Familia "{familia_nombre}" creada.')
 
         espacio_familiar = espacio_para_familia(familia)
 
-        usuario = Usuario.objects.create_user(
-            username=email,
-            email=email,
-            password="no-se-usa",  # Firebase maneja la autenticacion
-            firebase_uid="pendiente",  # Se actualiza en el primer login
-            rol="ADMIN",
-            first_name=nombre,
-            last_name=apellido,
-        )
+        usuario = Usuario.objects.filter(email__iexact=email).first()
+        if usuario:
+            changed = []
+            if usuario.rol != 'ADMIN':
+                usuario.rol = 'ADMIN'
+                changed.append('rol=ADMIN')
+            if not usuario.is_staff:
+                usuario.is_staff = True
+                changed.append('is_staff')
+            if not usuario.is_superuser:
+                usuario.is_superuser = True
+                changed.append('is_superuser')
+            if changed:
+                usuario.save(update_fields=['rol', 'is_staff', 'is_superuser'])
+                self.stdout.write(
+                    self.style.SUCCESS(
+                        f'Usuario {email} actualizado ({", ".join(changed)}) para operar '
+                        f'respaldo PostgreSQL en /admin/ y en la app.'
+                    )
+                )
+            else:
+                self.stdout.write(f'Usuario {email} ya existe como admin staff/superuser.')
+        else:
+            usuario = Usuario.objects.create_user(
+                username=email,
+                email=email,
+                password="no-se-usa",  # Firebase maneja la autenticacion
+                firebase_uid="pendiente",  # Se actualiza en el primer login
+                rol="ADMIN",
+                first_name=nombre,
+                last_name=apellido,
+                is_staff=True,
+                is_superuser=True,
+            )
+            self.stdout.write(
+                self.style.SUCCESS(
+                    f'Admin {nombre} ({email}) creado en espacio familiar "{familia_nombre}".'
+                )
+            )
+
         PertenenciaEspacio.objects.get_or_create(
             usuario=usuario,
             espacio=espacio_familiar,
             defaults={'rol': PertenenciaEspacio.ROL_ADMIN},
-        )
-
-        self.stdout.write(
-            self.style.SUCCESS(
-                f'Admin {nombre} ({email}) creado en espacio familiar "{familia_nombre}".'
-            )
         )

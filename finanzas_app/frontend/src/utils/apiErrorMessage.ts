@@ -53,12 +53,23 @@ export function apiErrorMessage(err: unknown): string {
       return 'No autorizado (401). Tu sesión puede haber expirado: cierra sesión y vuelve a entrar, o reintenta el respaldo.'
     }
     if (status === 403) {
+      const reqUrl = String(ax.config?.url ?? '')
+      if (reqUrl.includes('/api/backup-bd/')) {
+        return (
+          'No tienes permiso para esta acción de respaldo (403). Requiere rol ADMIN; '
+          + 'en producción además ALLOW_DB_EXPORT / ALLOW_DB_IMPORT según la operación.'
+        )
+      }
       return 'No tienes permiso para esta acción (403). Solo administradores pueden usar el respaldo a Drive.'
     }
     if (status === 429) {
       return 'Demasiadas consultas al asistente (429). Espera un momento e intenta de nuevo.'
     }
     if (status === 503) {
+      const reqUrl = String(ax.config?.url ?? '')
+      if (reqUrl.includes('/api/backup-bd/')) {
+        return 'La base de datos está incompleta (503). Usa el modo emergencia de restauración si la UI lo pide.'
+      }
       return 'El asistente no está disponible (503). Puede estar deshabilitado o sin cuota del proveedor LLM.'
     }
     if (status != null) {

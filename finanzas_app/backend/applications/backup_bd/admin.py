@@ -19,12 +19,24 @@ from .ops import (
 )
 
 
+def _puede_operar_respaldo_bd(user) -> bool:
+    """
+    Operación de instancia: superusuario Django, o staff con rol ADMIN de la app.
+    El rol ADMIN solo no basta para entrar a /admin/ (hace falta is_staff).
+    """
+    if not getattr(user, 'is_active', False):
+        return False
+    if getattr(user, 'is_superuser', False):
+        return True
+    return bool(getattr(user, 'is_staff', False) and getattr(user, 'rol', None) == 'ADMIN')
+
+
 @admin.register(RespaldoPostgreSQL)
 class RespaldoPostgreSQLAdmin(admin.ModelAdmin):
     """Pantalla de operaciones de instancia: exportar / restaurar pg_dump."""
 
     def has_module_permission(self, request):
-        return request.user.is_active and request.user.is_superuser
+        return _puede_operar_respaldo_bd(request.user)
 
     def has_view_permission(self, request, obj=None):
         return self.has_module_permission(request)

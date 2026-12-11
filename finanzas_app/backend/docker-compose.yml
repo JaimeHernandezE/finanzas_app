@@ -34,7 +34,9 @@ services:
       - DB_NAME=${DB_NAME:-finanzas_db}
       - DB_USER=${DB_USER:-finanzas_user}
       - DB_PASSWORD=${DB_PASSWORD}
-      - CORS_ALLOW_ALL_ORIGINS=true
+      # Expo en LAN: el teléfono llama por IP; sin esto Host puede ser rechazado.
+      - ALLOWED_HOSTS=${ALLOWED_HOSTS:-*}
+      - CORS_ALLOW_ALL_ORIGINS=${CORS_ALLOW_ALL_ORIGINS:-true}
       # Debe coincidir con VITE_ES_DEMO en el frontend si usas login demo. En backend/.env: DEMO=true
       - DEMO=${DEMO:-false}
       # Asistente financiero (Etapa B): requiere ASISTENTE_HABILITADO=true y API key
