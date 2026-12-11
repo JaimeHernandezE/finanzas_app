@@ -60,8 +60,21 @@ def _remitente_para(from_addr: str, subject: str) -> Remitente | None:
 
 def parse_email(*, subject: str, body: str, from_addr: str = '') -> GastoParseado | None:
     """
-    Punto de entrada único: resuelve el remitente y delega en su parser.
+    Punto de entrada único: resuelve el remitente, delega en su parser y deja
+    el nombre del comercio legible (el descriptor original va en
+    `comercio_original`).
+    """
+    parsed = _parse_email_crudo(subject=subject, body=body, from_addr=from_addr)
+    if parsed is not None and not parsed.es_transferencia and parsed.comercio:
+        parsed.comercio_original = parsed.comercio
+        parsed.comercio = comunes.embellecer_comercio(parsed.comercio)
+    elif parsed is not None and parsed.comercio:
+        parsed.comercio = re.sub(r'\s+', ' ', parsed.comercio).strip()
+    return parsed
 
+
+def _parse_email_crudo(*, subject: str, body: str, from_addr: str = '') -> GastoParseado | None:
+    """
     Compras y transferencias se separan antes de elegir el parser porque son
     formatos distintos dentro de un mismo banco.
     """

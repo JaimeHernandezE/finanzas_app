@@ -140,7 +140,7 @@ def listar_no_leidos(access_token: str, *, limit: int = 50) -> list[dict]:
         params={
             '$filter': 'isRead eq false',
             '$top': limit,
-            '$select': 'id,subject,from,body,bodyPreview',
+            '$select': 'id,subject,from,body,bodyPreview,receivedDateTime',
         },
         timeout=30,
     )
@@ -153,15 +153,15 @@ def listar_no_leidos(access_token: str, *, limit: int = 50) -> list[dict]:
         body_obj = msg.get('body') or {}
         body = body_obj.get('content') or msg.get('bodyPreview') or ''
         if (body_obj.get('contentType') or '').lower() == 'html':
-            # parsers trabajan mejor con texto; strip tags burdo
-            import re
+            from applications.finanzas.services.captura.html_texto import html_a_texto
 
-            body = re.sub(r'<[^>]+>', ' ', body)
+            body = html_a_texto(body)
         out.append({
             'id': msg.get('id'),
             'from_addr': from_addr,
             'subject': msg.get('subject') or '',
             'body': body,
+            'recibido': msg.get('receivedDateTime') or '',
         })
     return out
 

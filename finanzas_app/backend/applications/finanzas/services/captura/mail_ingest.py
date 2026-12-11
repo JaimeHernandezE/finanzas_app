@@ -92,6 +92,21 @@ def debe_sincronizar(config: ConfiguracionCapturaCorreo, now=None) -> bool:
     return now >= config.ultimo_sync_at + timedelta(minutes=mins)
 
 
+def _recibido_local(valor):
+    """Fecha/hora de recepción del correo (ISO del proveedor) en hora local, o None."""
+    from datetime import datetime
+
+    if not valor:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(valor).replace('Z', '+00:00'))
+    except ValueError:
+        return None
+    if timezone.is_naive(dt):
+        return None
+    return timezone.localtime(dt)
+
+
 def _espacio_para(usuario):
     espacio = obtener_espacio_familiar_activo(usuario) or obtener_espacio_personal(usuario)
     if espacio is None:
@@ -248,8 +263,19 @@ def _procesar_mensajes(
                 if tipo_metodo
                 else metodo_default
             )
-        hora_str = parsed.hora.strftime('%H:%M') if parsed.hora else ''
-        fecha_gasto = parsed.fecha or timezone.localdate()
+        # Si el banco no trae fecha u hora (transferencias BCI, cobro de Pasaje
+        # QR), se usa la de recepción del correo: llega segundos después del
+        # movimiento. Antes la fecha caía al día de la sincronización.
+        recibido = _recibido_local(msg.get('recibido'))
+        fecha_gasto = parsed.fecha or (recibido.date() if recibido else timezone.localdate())
+        hora_desde_recepcion = False
+        if parsed.hora:
+            hora_str = parsed.hora.strftime('%H:%M')
+        elif recibido and recibido.date() == fecha_gasto:
+            hora_str = recibido.strftime('%H:%M')
+            hora_desde_recepcion = True
+        else:
+            hora_str = ''
         payload = {
             'subject': subject,
             'from': from_addr,
@@ -260,6 +286,11 @@ def _procesar_mensajes(
             'provider_message_id': mid,
             'es_transferencia': es_transferencia,
         }
+        if hora_desde_recepcion:
+            payload['hora_desde_recepcion'] = True
+        comercio_original = getattr(parsed, 'comercio_original', '') or ''
+        if comercio_original and comercio_original != parsed.comercio:
+            payload['comercio_original'] = comercio_original
         numero_cuenta = getattr(parsed, 'numero_cuenta', '') or ''
         if numero_cuenta:
             payload['numero_cuenta'] = numero_cuenta

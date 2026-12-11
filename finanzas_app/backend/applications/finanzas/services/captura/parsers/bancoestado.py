@@ -50,13 +50,24 @@ def parse_compra(subject: str, body: str) -> GastoParseado | None:
         candidato = comunes.limpiar_comercio(m.group(1))
         if not comunes.es_comercio_generico(candidato):
             comercio = candidato
+    if not comercio:
+        # Cobro de transporte: «Se ha realizado un cobro por $815 en tu cuenta
+        # terminada en ****5821, asociada a los viajes pagados con Pasaje QR de
+        # tu Aplicación BancoEstado.»
+        m = re.search(r'viajes\s+pagados\s+con\s+(.+?)\s+de\s+tu\b', texto, re.IGNORECASE)
+        if m:
+            comercio = comunes.limpiar_comercio(m.group(1))
 
-    return generico.construir_compra(
+    parsed = generico.construir_compra(
         subject, body,
         banco=BANCO,
         comercio=comercio,
         confianza=0.75,
     )
+    if parsed and not parsed.tipo_tarjeta and re.search(r'\ben\s+tu\s+cuenta\b', texto, re.I):
+        # Cargo directo a la cuenta (CuentaRUT/vista): se paga como débito.
+        parsed.tipo_tarjeta = 'DEBITO'
+    return parsed
 
 
 def parse_transferencia(subject: str, body: str) -> GastoParseado | None:

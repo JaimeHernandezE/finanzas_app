@@ -1,7 +1,13 @@
-import { Tabs } from 'expo-router'
+import { Tabs } from 'expo-router/js-tabs'
 import { Platform, Text } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useEspacio } from '../../context/EspacioContext'
+
+/** Oculta el ítem del tab bar sin marcar la ruta como unreachable (SDK 58: href:null redirige al tab inicial). */
+const ocultarEnTabBar = {
+  tabBarButton: () => null,
+  tabBarItemStyle: { display: 'none' as const },
+}
 
 export default function TabsLayout() {
   const insets = useSafeAreaInsets()
@@ -57,19 +63,19 @@ export default function TabsLayout() {
           tabBarIcon: ({ color }) => <Text style={{ color, fontSize: 20 }}>⇄</Text>,
         }}
       />
-      {/* Pantallas sin icono en el tab bar — href: null las oculta pero mantienen la barra visible */}
-      <Tabs.Screen name="sueldos"           options={{ href: null }} />
-      <Tabs.Screen name="presupuesto"       options={{ href: null }} />
-      <Tabs.Screen name="tarjetas/index"    options={{ href: null }} />
-      <Tabs.Screen name="tarjeta-pagar"     options={{ href: null }} />
-      <Tabs.Screen name="nuevo-movimiento"  options={{ href: null }} />
-      <Tabs.Screen name="perfil"            options={{ href: null }} />
-      <Tabs.Screen name="categorias"       options={{ href: null }} />
-      <Tabs.Screen name="pendientes"       options={{ href: null }} />
-      <Tabs.Screen name="asistente"        options={{ href: null }} />
-      <Tabs.Screen name="cuenta/[id]"       options={{ href: null }} />
-      <Tabs.Screen name="inversiones/index" options={{ href: null }} />
-      <Tabs.Screen name="inversiones/[id]"  options={{ href: null }} />
+      {/* Rutas alcanzables desde el menú lateral; no usan href:null (roto en SDK 58). */}
+      <Tabs.Screen name="sueldos"           options={{ title: 'Sueldos', ...ocultarEnTabBar }} />
+      <Tabs.Screen name="presupuesto"       options={{ title: 'Presupuesto', ...ocultarEnTabBar }} />
+      <Tabs.Screen name="tarjetas/index"    options={{ title: 'Tarjetas', ...ocultarEnTabBar }} />
+      <Tabs.Screen name="tarjeta-pagar"     options={{ title: 'Pagar tarjeta', ...ocultarEnTabBar }} />
+      <Tabs.Screen name="nuevo-movimiento"  options={{ title: 'Nuevo movimiento', ...ocultarEnTabBar }} />
+      <Tabs.Screen name="perfil"            options={{ title: 'Perfil', ...ocultarEnTabBar }} />
+      <Tabs.Screen name="categorias"        options={{ title: 'Categorías', ...ocultarEnTabBar }} />
+      <Tabs.Screen name="pendientes"        options={{ title: 'Pendientes', ...ocultarEnTabBar }} />
+      <Tabs.Screen name="asistente"         options={{ title: 'Asistente', ...ocultarEnTabBar }} />
+      <Tabs.Screen name="cuenta/[id]"       options={{ title: 'Cuenta', ...ocultarEnTabBar }} />
+      <Tabs.Screen name="inversiones/index" options={{ title: 'Inversiones', ...ocultarEnTabBar }} />
+      <Tabs.Screen name="inversiones/[id]"  options={{ title: 'Inversión', ...ocultarEnTabBar }} />
     </Tabs>
   )
 }

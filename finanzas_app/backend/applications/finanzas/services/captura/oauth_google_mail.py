@@ -187,19 +187,25 @@ def _decode_body_data(data: str) -> str:
 
 
 def _strip_html(html: str) -> str:
-    import re
+    from applications.finanzas.services.captura.html_texto import html_a_texto
 
-    text = re.sub(r'(?is)<(script|style).*?>.*?</\1>', ' ', html or '')
-    text = re.sub(r'(?i)<br\s*/?>', '\n', text)
-    text = re.sub(r'(?i)</p>', '\n', text)
-    text = re.sub(r'(?i)<[^>]+>', ' ', text)
-    text = re.sub(r'&nbsp;', ' ', text)
-    text = re.sub(r'&amp;', '&', text)
-    text = re.sub(r'&lt;', '<', text)
-    text = re.sub(r'&gt;', '>', text)
-    text = re.sub(r'[ \t]+', ' ', text)
-    text = re.sub(r'\n{3,}', '\n\n', text)
-    return text.strip()
+    return html_a_texto(html)
+
+
+def _elegir_cuerpo(plain: str, html_txt: str) -> str:
+    """
+    Prefiere la parte text/plain, salvo que no traiga el monto y la HTML sí.
+
+    Algunos bancos mandan una parte de texto de relleno («habilita HTML para
+    ver este correo») y los datos solo en la HTML.
+    """
+    from applications.finanzas.services.captura.parsers.comunes import monto_desde_texto
+
+    if not plain:
+        return html_txt
+    if html_txt and monto_desde_texto(plain) is None and monto_desde_texto(html_txt) is not None:
+        return html_txt
+    return plain
 
 
 def _extract_plain_body(payload: dict) -> str:
@@ -223,9 +229,7 @@ def _extract_plain_body(payload: dict) -> str:
                 plain_chunks.append(text)
             else:
                 html_chunks.append(text)
-        if plain_chunks:
-            return '\n'.join(plain_chunks)
-        return '\n'.join(html_chunks)
+        return _elegir_cuerpo('\n'.join(plain_chunks), '\n'.join(html_chunks))
     if body.get('data'):
         raw = _decode_body_data(body['data'])
         if '<' in raw and '>' in raw:
@@ -242,9 +246,19 @@ def _parse_gmail_message(mid: str, msg: dict) -> dict:
     from_addr = parseaddr(headers.get('from', ''))[1]
     subject = headers.get('subject', '')
     body = _extract_plain_body(payload) or (msg.get('snippet') or '')
+    recibido = ''
+    try:
+        from datetime import datetime, timezone as dt_tz
+
+        recibido = datetime.fromtimestamp(
+            int(msg.get('internalDate')) / 1000, tz=dt_tz.utc,
+        ).isoformat()
+    except (TypeError, ValueError):
+        pass
     return {
         'id': mid,
         'from_addr': from_addr,
         'subject': subject,
         'body': body,
+        'recibido': recibido,
     }

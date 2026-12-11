@@ -30,20 +30,20 @@ const PERSONAL_FIJOS: ItemNavegacion[] = [
 
 const FAMILIA_FIJOS: ItemNavegacion[] = [
   { icon: '⊕', label: 'Gastos comunes', route: '/(tabs)/gastos', activeOn: ['/gastos'] },
-  { icon: '₪', label: 'Sueldos', route: '/sueldos', activeOn: ['/sueldos'] },
+  { icon: '₪', label: 'Sueldos', route: '/(tabs)/sueldos', activeOn: ['/sueldos'] },
 ]
 
 const ANALISIS_ITEMS: ItemNavegacion[] = [
   { icon: '⇄', label: 'Resumen común', route: '/(tabs)/liquidacion', activeOn: ['/liquidacion'] },
-  { icon: '▤', label: 'Presupuesto', route: '/presupuesto', activeOn: ['/presupuesto'] },
+  { icon: '▤', label: 'Presupuesto', route: '/(tabs)/presupuesto', activeOn: ['/presupuesto'] },
 ]
 
 const MAS_ITEMS: ItemNavegacion[] = [
-  { icon: '▭', label: 'Tarjetas', route: '/tarjetas', activeOn: ['/tarjetas'] },
+  { icon: '▭', label: 'Tarjetas', route: '/(tabs)/tarjetas', activeOn: ['/tarjetas'] },
   { icon: '◇', label: 'Asistente', route: '/(tabs)/asistente', activeOn: ['/asistente'] },
   { icon: '△', label: 'Inversiones', route: '/(tabs)/inversiones', activeOn: ['/inversiones'] },
   { icon: '◎', label: 'Viajes', activeOn: ['/viajes'] },
-  { icon: '⚙', label: 'Configuración', route: '/perfil', activeOn: ['/perfil'] },
+  { icon: '⚙', label: 'Configuración', route: '/(tabs)/perfil', activeOn: ['/perfil'] },
 ]
 
 interface MobileShellProps {
@@ -128,7 +128,7 @@ export function MobileShell({ title, children }: MobileShellProps) {
   }
 
   function filaCuenta(c: CuentaPersonalApi) {
-    const route = `/cuenta/${c.id}`
+    const route = `/(tabs)/cuenta/${c.id}`
     const active = isActiveCuenta(c.id)
     const subtitulo = !c.es_propia && c.duenio_nombre ? c.duenio_nombre : null
     return (
@@ -206,7 +206,7 @@ export function MobileShell({ title, children }: MobileShellProps) {
               ) : null}
             </TouchableOpacity>
             <TouchableOpacity
-              onPress={() => router.push('/perfil' as never)}
+              onPress={() => router.push('/(tabs)/perfil' as never)}
               className="w-10 h-10 rounded-full bg-dark items-center justify-center"
             >
               <Text className="text-accent font-bold text-sm">{inicial}</Text>

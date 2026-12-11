@@ -14,6 +14,7 @@ estas funciones afecta a todos.
 
 from __future__ import annotations
 
+import html
 import re
 from dataclasses import dataclass
 from datetime import date, time
@@ -54,6 +55,8 @@ class GastoParseado:
     #: conversión a la moneda base ocurre más tarde, en el ingest, porque
     #: requiere consultar el tipo de cambio por red.
     moneda: str = 'CLP'
+    #: Descriptor tal como lo mandó el banco, antes de `embellecer_comercio`.
+    comercio_original: str = ''
 
 
 #: Símbolos/códigos de moneda que pueden preceder al monto en un correo bancario.
@@ -241,11 +244,35 @@ def hora_desde_texto(texto: str) -> time | None:
 
 # ── Comercio ─────────────────────────────────────────────────────────────────
 
+#: Continuación de la frase del banco después del comercio («… con tu tarjeta»,
+#: «… el 10/07», «… por $5.990»). Los conectores solo cortan cuando les sigue
+#: eso: cortar en cualquier «con» o «el» dejaba «PAGO CON QR TIENDA» en «PAGO» y
+#: «CAFE EL MOLINO» en «CAFE».
+_COLA_FRASE = re.compile(
+    r'\s+(?:'
+    rf'por\s+(?:un\s+(?:monto|total)\s+de\s+)?{SIMBOLO_MONEDA}?\s*\d'
+    r'|con\s+(?:tu\s+|su\s+)?tarjeta'
+    r'|el\s+(?:d[ií]a\s+)?\d'
+    r'|a\s+las\s+\d'
+    r'|(?:monto|fecha|hora)\b\s*:?\s*[\d$]'
+    r'|tarjeta\s+(?:de\s+)?(?:d[eé]bito|cr[eé]dito|terminada|n[°º]|\*|\d)'
+    r'|asociad[oa]\s+a\b'
+    r').*$',
+    re.IGNORECASE,
+)
+
+
 def limpiar_comercio(raw: str) -> str:
-    s = re.sub(r'\s+', ' ', (raw or '').strip())
+    s = html.unescape(raw or '')
+    # Los huecos de 2+ espacios separan los campos del descriptor de la red
+    # (NOMBRE  CIUDAD  PAÍS); se conservan como doble espacio para que
+    # `embellecer_comercio` pueda separarlos.
+    s = re.sub(r'[ \t]{2,}', '  ', s.strip())
+    s = re.sub(r'\s*[\r\n]+\s*', ' ', s)
     s = re.sub(r'^[\s:;,\-–—]+|[\s:;,\-–—]+$', '', s)
-    s = re.sub(r'\s+(?:por|con|el|a\s+las|monto|tarjeta|fecha|hora)\b.*$', '', s, flags=re.I)
+    s = _COLA_FRASE.sub('', s)
     s = re.sub(r'\$\s*[\d.]+(?:,\d{1,2})?', '', s).strip()
+    s = re.sub(r'[\s:;,\-–—]+$', '', s)
     return s[:255]
 
 
@@ -354,6 +381,143 @@ def campos_comunes(
     )
 
 
+# ── Nombre legible del comercio ─────────────────────────────────────────────
+#
+# Las redes de tarjeta mandan un descriptor de ancho fijo: NOMBRE (22-25),
+# CIUDAD (13) y PAÍS (2), con relleno de espacios. Además el nombre suele traer
+# el prefijo del procesador de pagos (MERPAGO*, PAYU *, DL*). De ahí salen
+# textos como «PAYU   *UBER EATS     SANTIAGO        CL», que aquí se dejan en
+# «Uber Eats». El descriptor original se conserva aparte (payload).
+
+_PAISES_DESCRIPTOR = frozenset({
+    'CL', 'US', 'USA', 'AR', 'PE', 'BR', 'MX', 'CO', 'UY', 'PY', 'BO', 'EC', 'PA',
+    'ES', 'GB', 'IE', 'NL', 'LU', 'DE', 'FR', 'IT', 'PT', 'CA', 'SG', 'AU', 'HK',
+})
+
+#: Prefijos de procesadores de pago que anteponen al comercio real («MERPAGO*X»).
+_PROCESADORES = (
+    r'(?:PAYU|PYU|MERPAGO|MERCADOPAGO|MERCPAGO|MP|DL|SQ|SP|TST|PAYPAL|FLOW|KHIPU|'
+    r'SUMUP|IZ|ZETTLE|GETNET|WEBPAY|EBANX|DLO|DLOCAL|2CO|CKO|HAULMER)'
+)
+
+_SUFIJO_LEGAL = re.compile(
+    r'(?:\s+(?:S\.?\s?P\.?\s?A\.?|S\.?\s?A\.?|LTDA\.?|LIMITADA|E\.?I\.?R\.?L\.?|'
+    r'Y\s+C[IÍ]A\.?|C[IÍ]A\.?|INC\.?|LLC|CORP\.?))+$',
+    re.IGNORECASE,
+)
+
+#: Marcas cuya capitalización no sale de pasar a tipo título.
+_MARCAS = {
+    'youtube': 'YouTube', 'paypal': 'PayPal', 'mcdonalds': "McDonald's",
+    'linkedin': 'LinkedIn', 'github': 'GitHub', 'openai': 'OpenAI',
+    'chatgpt': 'ChatGPT', 'aliexpress': 'AliExpress', 'iphone': 'iPhone',
+    'icloud': 'iCloud', 'flixbus': 'FlixBus', 'ebay': 'eBay', 'mercadolibre': 'Mercado Libre',
+}
+
+#: Van en minúscula dentro del nombre. Los artículos no: «Café El Molino».
+_MINUSCULAS = frozenset({'de', 'del', 'y', 'e', 'en', 'a', 'con', 'por', 'para'})
+
+
+def tipo_titulo(texto: str) -> str:
+    """«UNIMARC RANCAGUA» → «Unimarc Rancagua». Si ya trae minúsculas, no se toca."""
+    if not texto or re.search(r'[a-záéíóúüñ]', texto):
+        return texto
+    out: list[str] = []
+    for i, palabra in enumerate(texto.split(' ')):
+        bajo = palabra.lower()
+        if bajo in _MARCAS:
+            out.append(_MARCAS[bajo])
+        elif i > 0 and bajo in _MINUSCULAS:
+            out.append(bajo)
+        elif re.search(r'\d', palabra) or not re.search(r'[AEIOUÁÉÍÓÚ]', palabra):
+            # Siglas y códigos (KFC, QR, 7ELEVEN) quedan como vienen.
+            out.append(palabra)
+        else:
+            out.append('-'.join(t[:1] + t[1:].lower() for t in palabra.split('-')))
+    return ' '.join(out)
+
+
+def _quitar_sufijo_legal(texto: str) -> str:
+    limpio = _SUFIJO_LEGAL.sub('', texto).strip()
+    return limpio or texto
+
+
+#: Ciudades frecuentes en el campo CIUDAD del descriptor, sin tildes. Sirven
+#: cuando el texto llega sin el relleno de espacios y hay que saber dónde
+#: termina el nombre.
+_CIUDADES_DESCRIPTOR = (
+    'SANTIAGO', 'LAS CONDES', 'PROVIDENCIA', 'VITACURA', 'NUNOA', 'LO BARNECHEA',
+    'LA FLORIDA', 'MAIPU', 'PUENTE ALTO', 'SAN MIGUEL', 'ESTACION CENTRAL',
+    'INDEPENDENCIA', 'RECOLETA', 'QUILICURA', 'HUECHURABA', 'PENALOLEN', 'LA REINA',
+    'MACUL', 'SAN BERNARDO', 'CERRILLOS', 'RENCA', 'PUDAHUEL', 'COLINA',
+    'RANCAGUA', 'MACHALI', 'SAN FERNANDO', 'RENGO', 'VALPARAISO', 'VINA DEL MAR',
+    'CONCEPCION', 'TEMUCO', 'VALDIVIA', 'PUERTO MONTT', 'OSORNO', 'ANTOFAGASTA',
+    'LA SERENA', 'COQUIMBO', 'TALCA', 'CURICO', 'CHILLAN', 'IQUIQUE', 'ARICA',
+    'PUNTA ARENAS', 'LOS ANGELES', 'SAN FRANCISCO', 'MOUNTAIN VIEW', 'NEW YORK',
+    'SEATTLE', 'DUBLIN', 'LONDON', 'AMSTERDAM', 'LUXEMBOURG', 'SAO PAULO', 'INTERNET',
+)
+_SIN_TILDES = str.maketrans('ÁÉÍÓÚÜÑáéíóúüñ', 'AEIOUUNaeiouun')
+
+
+def _quitar_ciudad_final(cuerpo: str) -> tuple[str, bool] | None:
+    """
+    Quita una ciudad conocida al final. Devuelve (nombre, pegada): `pegada` indica
+    que la ciudad venía unida al nombre sin espacio (el nombre llenó su campo).
+    """
+    plano = cuerpo.upper().translate(_SIN_TILDES)
+    for ciudad in sorted(_CIUDADES_DESCRIPTOR, key=len, reverse=True):
+        if plano.endswith(ciudad) and len(plano) > len(ciudad):
+            corte = len(cuerpo) - len(ciudad)
+            pegada = cuerpo[corte - 1] != ' '
+            return cuerpo[:corte].rstrip(), pegada
+    return None
+
+
+def _nombre_desde_descriptor(s: str) -> tuple[str, bool]:
+    """
+    Separa NOMBRE de CIUDAD y PAÍS en un descriptor de red. Devuelve el nombre
+    y si quedó truncado por el ancho fijo (la ciudad venía pegada al nombre).
+    """
+    m = re.match(r'^(.*\S)\s+([A-Z]{2,3})$', s)
+    if not m or m.group(2) not in _PAISES_DESCRIPTOR:
+        return s, False
+    cuerpo = m.group(1)
+    campos = re.split(r'\s{2,}', cuerpo)
+    if len(campos) >= 2:
+        # El último campo es la ciudad (o un teléfono, en comercios online).
+        return ' '.join(campos[:-1]), False
+    sin_ciudad = _quitar_ciudad_final(cuerpo)
+    if sin_ciudad is not None:
+        return sin_ciudad
+    if len(cuerpo) > 25:
+        # El nombre llenó su campo y la ciudad quedó pegada sin separador.
+        return cuerpo[:25], True
+    return cuerpo, False
+
+
+def embellecer_comercio(raw: str) -> str:
+    """Nombre legible del comercio a partir del descriptor que manda el banco."""
+    original = re.sub(r'\s+', ' ', raw or '').strip()
+    s = re.sub(r'[ \t]{2,}', '  ', html.unescape(raw or '').strip())
+    if not s:
+        return ''
+    s, truncado = _nombre_desde_descriptor(s)
+    s = re.sub(r'\s+', ' ', s).strip()
+    s = re.sub(rf'^{_PROCESADORES}\s*\*\s*', '', s, flags=re.IGNORECASE)
+    s = s.replace('*', ' ')
+    s = re.sub(r'\+?\d[\d\s\-]{7,}\d', ' ', s)          # teléfonos
+    s = re.sub(r'\s+', ' ', s).strip()
+    s = re.sub(r'\s+\d{3,}$', '', s)                     # n° de local
+    if truncado:
+        # Restos cortados del nombre o de la ciudad («… CL GO»).
+        while re.search(r'\s\S{1,2}$', s):
+            s = re.sub(r'\s\S{1,2}$', '', s)
+    s = _quitar_sufijo_legal(s).strip(' -.,')
+    if not s:
+        return original
+    return tipo_titulo(s)[:255]
+
+
 # ── Filas etiquetadas y transferencias ───────────────────────────────────────
 
 def valor_etiquetado(texto: str, etiquetas: Sequence[str]) -> str:
@@ -388,12 +552,15 @@ def mensaje_transferencia(texto: str, etiquetas: Sequence[str]) -> str:
 
 
 def comercio_transferencia(destinatario: str, mensaje: str) -> str:
-    """Comentario de una transferencia: 'destinatario - mensaje'."""
-    dest = (destinatario or '').strip()
-    msg = (mensaje or '').strip()
-    if dest and msg:
-        return f'{dest} - {msg}'[:255]
-    return (dest or msg)[:255]
+    """Comentario de una transferencia: 'Transferencia a Destinatario - mensaje'."""
+    dest = _quitar_sufijo_legal(tipo_titulo(re.sub(r'\s+', ' ', destinatario or '').strip()))
+    msg = re.sub(r'\b[0-9a-f]{16,}\b', ' ', mensaje or '', flags=re.I)
+    msg = re.sub(r'\s+ID\s*$', '', re.sub(r'\s+', ' ', msg).strip())
+    msg = msg.strip(' -')
+    if dest:
+        texto = f'Transferencia a {dest}'
+        return (f'{texto} - {msg}' if msg else texto)[:255]
+    return (f'Transferencia - {msg}' if msg else '')[:255]
 
 
 def numero_cuenta_desde_texto(texto: str, patrones: Sequence[str]) -> str:

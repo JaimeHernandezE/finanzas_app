@@ -371,7 +371,7 @@ class TestCapturaBot:
         assert p.es_transferencia is True
         assert p.monto == Decimal('25000.00')
         assert p.tipo_tarjeta == 'DEBITO'
-        assert p.comercio == 'Juan Pérez - Arriendo julio'
+        assert p.comercio == 'Transferencia a Juan Pérez - Arriendo julio'
         assert p.numero_cuenta == '123456789'
 
     def test_parser_transferencia_solo_destinatario(self):
@@ -388,7 +388,7 @@ class TestCapturaBot:
         )
         assert p is not None
         assert p.es_transferencia is True
-        assert p.comercio == 'María López'
+        assert p.comercio == 'Transferencia a María López'
         assert p.numero_cuenta == '9876543210'
 
     def test_parser_transferencia_bci_formato_real(self):
@@ -420,7 +420,7 @@ class TestCapturaBot:
         assert p.monto == Decimal('9790.00')
         assert p.fecha == date(2026, 9, 8)
         assert p.banco == 'BCI'
-        assert p.comercio == 'Jaime Calderón'
+        assert p.comercio == 'Transferencia a Jaime Calderón'
         assert p.numero_cuenta == '79834843'
         # La cuenta de destino es la del receptor: usarla resolvería la
         # tarjeta equivocada.
@@ -442,7 +442,7 @@ class TestCapturaBot:
             from_addr='transferencias@bci.cl',
         )
         assert p is not None
-        assert p.comercio == 'Jaime Calderón - Arriendo septiembre'
+        assert p.comercio == 'Transferencia a Jaime Calderón - Arriendo septiembre'
 
     def test_parser_transferencia_ignora_cuenta_de_destino(self):
         """Sin cuenta de origen identificable, no se cae en la de destino."""
@@ -478,7 +478,8 @@ class TestCapturaBot:
         )
         assert p is not None
         assert p.monto == Decimal('5500.00')
-        assert p.comercio == 'DL*GOOGLE YOUTUBE SANTIAGO CL'
+        assert p.comercio == 'Google YouTube'
+        assert p.comercio_original == 'DL*GOOGLE YOUTUBE SANTIAGO CL'
         assert p.ultimos_4 == '2569'
         assert p.tipo_tarjeta == 'DEBITO'
         assert p.fecha == date(2026, 9, 5)
@@ -522,7 +523,7 @@ class TestCapturaBot:
         assert p.numero_cuenta == '38171625821'
         assert p.numero_cuenta != '79834843'
         # Comentario vacío: no debe arrastrar la línea siguiente del correo.
-        assert p.comercio == 'Jaime Hernandez'
+        assert p.comercio == 'Transferencia a Jaime Hernandez'
 
     def test_parser_bancoestado_tef_con_comentario(self):
         body = (
@@ -542,7 +543,7 @@ class TestCapturaBot:
             from_addr='noreply@correo.bancoestado.cl',
         )
         assert p is not None
-        assert p.comercio == 'Jaime Hernandez - Pago arriendo'
+        assert p.comercio == 'Transferencia a Jaime Hernandez - Pago arriendo'
         assert p.numero_cuenta == '38171625821'
 
     def test_resolver_tarjeta_por_cuenta_con_ultimos_4(self, usuario):
@@ -634,7 +635,7 @@ class TestCapturaBot:
             espacio=espacio_familiar,
         )
         assert stats.creados == 1
-        pendiente = MovimientoPendiente.objects.get(comercio='Pedro Soto - Café')
+        pendiente = MovimientoPendiente.objects.get(comercio='Transferencia a Pedro Soto - Café')
         assert pendiente.metodo_pago_sugerido is not None
         assert pendiente.metodo_pago_sugerido.tipo == 'DEBITO'
         assert pendiente.tarjeta_sugerida_id == tarjeta.id

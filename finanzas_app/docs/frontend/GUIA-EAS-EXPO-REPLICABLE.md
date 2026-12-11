@@ -99,4 +99,4 @@ En **otra app**, copia los **patrones** (no hace falta copiar nombres de pantall
 
 ---
 
-*Última actualización alineada con el flujo probado en Finanzas App (Expo SDK ~54, EAS Build Android).*
+*Última actualización alineada con el flujo probado en Finanzas App (Expo SDK ~58, EAS Build Android).*
